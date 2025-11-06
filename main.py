@@ -1,6 +1,7 @@
 # Ralfs Migals DP4-1
 
 import os
+import re
 from openai import OpenAI
 from dotenv import load_dotenv
 
@@ -9,6 +10,9 @@ os.system('cls')
 
 # ANSI krāsu kodi
 RESET = '\033[0m'
+RED = '\033[91m'
+GREEN = '\033[92m'
+YELLOW = '\033[93m'
 CYAN = '\033[96m'
 
 # Ielādē un piešķir konstantam mainīgajam API atslēgu no .env faila
@@ -28,46 +32,102 @@ with open("input.txt", "r", encoding="utf-8") as f:
 if not user_text:
     raise ValueError("input.txt is empty")
 
-# Veic pieprasījumu uz modeli ar lietotāja tekstu
-completion = client.chat.completions.create(
-    model="MiniMaxAI/MiniMax-M2:novita",
-    messages=[
-        {
-            "role": "user",
-            "content": user_text
-        }
-    ],
-)
+print(f"{GREEN}Teksts ir veiksmīgi ielādēts!{RESET}")
+print(f"{YELLOW}Teksta garums: {len(user_text)} rakstzīmes{RESET}\n")
 
-# Print assistant text content with safe fallbacks
-# Izvada atbildi no modeļa
-msg = completion.choices[0].message
-text = None
+# Funkcija, lai noņemtu <think> tagus un attīrītu tekstu
+def remove_think_tags(text):
+    """Noņem <think> sadaļu un atgriež tīru tekstu"""
+    if not text:
+        return text
+    
+    # Noņem <think> sadaļu ar visu saturu starp tiem
+    clean_txt = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    
+    # Noņem atsevišķus <think> vai </think> tagus, ja tie palikuši
+    clean_txt = re.sub(r"</?think>", "", clean_txt)
+    
+    # Noņem liekās atstarpes un tukšās rindas
+    clean_txt = re.sub(r"\n\s*\n", "\n\n", clean_txt)
+    
+    return clean_txt.strip()
 
-# Gadījumos, kad atbilde ir pieejama dažādos formātos
-if hasattr(msg, "content"):
-    text = msg.content
-elif isinstance(msg, dict):
-    # msg var būt {'role':..., 'content': '...'} or {'role':..., 'content': {'text':'...'}} 
-    content = msg.get("content")
-    if isinstance(content, dict):
-        text = content.get("text") or content.get("content")
-    else:
-        text = content
+# Funkcija, lai iegūtu atbildi no modeļa ar drošiem fallbackiem
+def get_model_response(prompt, model="MiniMaxAI/MiniMax-M2:novita"):
+    try:
+        completion = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}]
+        )
+        msg = completion.choices[0].message
 
-# Ja teksts joprojām nav atrasts, izvada pilnu atbildi kā virkni
-if not text:
-    text = str(completion)
+        if hasattr(msg, "content"):
+            text = msg.content
+        elif isinstance(msg, dict):
+            content = msg.get("content")
+            if isinstance(content, dict):
+                text = content.get("text") or content.get("content") or ""
+            else:
+                text = content or ""
+        else:
+            text = str(completion)
 
-# print(f"{GRAY}{text}{RESET}")
-print(text)
+        # Attīra tekstu no <think> sadaļas
+        return remove_think_tags(text)
 
-# ----- VIKTORĪNAI -------------------------------------------------------------------
-print(f"{CYAN}\n----- VIKTORĪNAI -----{RESET}")
+    except Exception as e:
+        return f"[Kļūda saņemot atbildi no modeļa]: {e}"
 
-# Lietotājs ievada cik atslēgvārdus un jautājumus ģenerēt
-num_keywords = int(input("Cik atslēgvārdus izvadīt par tekstu? "))
-num_questions = int(input("Cik viktorīnas jautājumus ģenerēt? "))
+# ----- TEKSTA APKOPOŠANA ---------------------------------------------------
+print(f"{CYAN}----- TEKSTA APKOPOŠANA -----{RESET}")
+
+# Veic teksta apkopošanu
+print(f"{GREEN}Apkopoju tekstu...{RESET}")
+
+summarization_prompt = f"""
+Apkopojiet šo tekstu latviešu valodā, izceļot galvenos punktus un svarīgāko informāciju. 
+Apkopojumam jābūt kodolīgam un informatīvam.
+
+Teksts:
+{user_text}
+"""
+
+# Izmanto summarization ar attīrīšanu
+summary_response = get_model_response(summarization_prompt)
+
+# Izvada apkopojumu
+print(f"{CYAN}\n--- TEKSTA APKOPOJUMS ---{RESET}")
+print(summary_response)
+
+# ----- LIETOTĀJU IEVADES PĀRBAUDE ---------------------------------------------------
+print(f"{CYAN}\n----- LIETOTĀJU IEVADES PĀRBAUDE -----{RESET}")
+
+# Lietotājs ievada, cik atslēgvārdus un jautājumus ģenerēt
+while True:
+    try:
+        num_keywords = int(input("Cik atslēgvārdus izvadīt par tekstu? "))
+        if num_keywords <= 0:
+            print(f"{RED}Lūdzu ievadi pozitīvu veselu skaitli!{RESET}\n")
+            continue
+        else:
+            break        
+    except ValueError:
+        print(f"{RED}Lūdzu ievadi derīgu pozitīvu veselu skaitli! {RESET}\n")
+
+# Lietotājs ievada, cik viktorīnas jautājumus ģenerēt
+while True:
+    try:
+        num_questions = int(input("Cik viktorīnas jautājumus ģenerēt? "))
+        if num_questions <= 0:
+            print(f"{RED}Lūdzu ievadi pozitīvu veselu skaitli!{RESET}\n")
+            continue
+        else:
+            break        
+    except ValueError:
+        print(f"{RED}Lūdzu ievadi derīgu pozitīvu veselu skaitli! {RESET}\n")
+
+# ----- ATSLĒGVĀRDU UN VIKTORĪNAS ĢENERĒŠANA --------------------------------
+print(f"{CYAN}\n----- ATSLĒGVĀRDU UN VIKTORĪNAS ĢENERĒŠANA -----{RESET}")
 
 # Ģenerē atslēgvārdus un viktorīnas jautājumus, izmantojot modeli
 keywords_prompt = f"Izveido {num_keywords} atslēgvārdus par šo tekstu:\n\n{user_text}"
@@ -79,30 +139,16 @@ questions_prompt = (
     f"Teksts:\n{user_text}"
 )
 
+print(f"{GREEN}Ģenerēju atslēgvārdus...{RESET}")
 # Veic pieprasījumus uz modeli, lai ģenerētu atslēgvārdus
-keywords_completion = client.chat.completions.create(
-    model="MiniMaxAI/MiniMax-M2:novita",
-    messages=[
-        {
-            "role": "user",
-            "content": keywords_prompt
-        }
-    ],
-)
+keywords_response = get_model_response(keywords_prompt)
 
+print(f"{GREEN}Ģenerēju viktorīnas jautājumus...{RESET}")
 # Veic pieprasījumus uz modeli, lai ģenerētu viktorīnas jautājumus
-questions_completion = client.chat.completions.create(
-    model="MiniMaxAI/MiniMax-M2:novita",
-    messages=[
-        {
-            "role": "user",
-            "content": questions_prompt
-        }
-    ],
-)
+questions_response = get_model_response(questions_prompt)
 
 # Izvada ģenerētos atslēgvārdus un jautājumus
-print(f"{CYAN}\n--- ĢENERĒTIE ATSLĒGVĀRDI ---\n{RESET}")
-print(keywords_completion.choices[0].message.content)
-print(f"{CYAN}\n--- ĢENERĒTIE VIKTORĪNAS JAUTĀJUMI ---\n{RESET}")
-print(questions_completion.choices[0].message.content)
+print(f"{CYAN}\n--- ĢENERĒTIE ATSLĒGVĀRDI ---{RESET}")
+print(keywords_response)
+print(f"{CYAN}\n--- ĢENERĒTIE VIKTORĪNAS JAUTĀJUMI ---{RESET}")
+print(questions_response)
